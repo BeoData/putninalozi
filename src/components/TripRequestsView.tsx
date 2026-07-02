@@ -98,6 +98,7 @@ export default function TripRequestsView({
   const [selectedTripId, setSelectedTripId] = useState<string>(tripRequests[0]?.id || '');
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [searchEmployee, setSearchEmployee] = useState<string>('');
+  const [editingTripId, setEditingTripId] = useState<string | null>(null);
 
   // Active form view controllers
   const [isCreating, setIsCreating] = useState(forceOpenNewForm || false);
@@ -230,6 +231,41 @@ export default function TripRequestsView({
 
   React.useEffect(() => {
     if (isCreating) {
+      const editingTrip = editingTripId ? tripRequests.find(t => t.id === editingTripId) : null;
+      if (editingTrip) {
+        const parsedTravelers = editingTrip.travelers_json ? (() => {
+          try { return JSON.parse(editingTrip.travelers_json) as TripTraveler[]; } catch { return []; }
+        })() : [];
+        const routeParts = editingTrip.route_relation ? editingTrip.route_relation.split(' - ').map(s => s.trim()).filter(Boolean) : [];
+        setNewRequest(prev => ({
+          ...prev,
+          employee_id: editingTrip.employee_id,
+          vehicle_id: editingTrip.vehicle_id,
+          destination_id: editingTrip.destination_id,
+          purpose: editingTrip.purpose,
+          departure_date: editingTrip.departure_date,
+          return_date: editingTrip.return_date,
+          departure_time: editingTrip.departure_time,
+          return_time: editingTrip.return_time,
+          advance_amount: editingTrip.advance_amount,
+          funding_code: editingTrip.funding_code || prev.funding_code,
+          department_id: editingTrip.department_id || '',
+          department_name: editingTrip.department_name || '',
+          department_address: editingTrip.department_address || '',
+          driver_employee_id: editingTrip.driver_employee_id || '',
+          planned_arrival_time: editingTrip.planned_arrival_time || '10:00',
+          planned_arrival_date: editingTrip.planned_arrival_date || editingTrip.departure_date,
+          employee_position: editingTrip.employee_position || '',
+          other_travelers: editingTrip.other_travelers || '',
+          child_transport_required: !!editingTrip.child_transport_required,
+          child_birth_year: editingTrip.child_birth_year || '',
+          short_trip_reason: editingTrip.short_trip_reason || '',
+          attachment_note: editingTrip.attachment_note || '/'
+        }));
+        setRouteStops(routeParts.length > 0 ? routeParts : ['', '']);
+        setTravelers(parsedTravelers.length > 0 ? parsedTravelers : [{ employee_id: editingTrip.employee_id, reason: editingTrip.purpose }]);
+        return;
+      }
       const defaultDept = departments && departments.length > 0 ? departments[0] : null;
     const defaultEmpId = currentUser.id || employees[0]?.id || '';
       setNewRequest(prev => ({
@@ -250,7 +286,7 @@ export default function TripRequestsView({
       setRouteStops(['', '']);
       setTravelers([{ employee_id: '', reason: '' }]);
     }
-  }, [isCreating, currentUser, employees, departments]);
+  }, [isCreating, editingTripId, tripRequests, currentUser, employees, departments]);
 
   const activeTrip = tripRequests.find(t => t.id === selectedTripId);
   const activeEmployee = activeTrip ? employees.find(e => e.id === activeTrip.employee_id) : null;
@@ -259,6 +295,7 @@ export default function TripRequestsView({
   const activeRoutes = activeTrip ? tripRoutes.filter(r => r.trip_request_id === activeTrip.id) : [];
   const activeExpenses = activeTrip ? tripExpenses.filter(e => e.trip_request_id === activeTrip.id) : [];
   const activeCalc = activeTrip ? tripCalculations.find(c => c.trip_request_id === activeTrip.id) : null;
+  const canEditSelectedTrip = !!activeTrip && currentUserCanCreate && (activeTrip.status === 'needs_revision' || activeTrip.status === 'draft');
 
   // Handler: CREATE NEW REQUEST
   const handleCreateRequest = (e: React.FormEvent) => {
@@ -293,7 +330,7 @@ export default function TripRequestsView({
 
     // Generate Request Number (PN-YYYY-MM-XXXXX)
     const requestNumber = generateRequestNumber(newRequest.departure_date, tripRequests);
-    const newId = `trip-${Date.now()}`;
+    const newId = editingTripId || `trip-${Date.now()}`;
 
     // Izračunaj relaciju iz etapa
     const computedRelation = routeStops.filter(s => s.trim() !== '').join(' – ');
@@ -313,7 +350,7 @@ export default function TripRequestsView({
       return_date: newRequest.return_date,
       departure_time: newRequest.departure_time,
       return_time: newRequest.return_time,
-      status: currentUser.role === 'admin' ? 'approved' : 'pending',
+      status: currentUser.role === 'admin' ? 'approved' : (editingTripId ? 'pending' : 'pending'),
       advance_amount: Number(newRequest.advance_amount),
       funding_code: newRequest.funding_code,
       created_by: currentUser.id,
@@ -334,10 +371,12 @@ export default function TripRequestsView({
       attachment_note: newRequest.attachment_note || undefined
     };
 
-    const updatedTrips = [...tripRequests, tripPayload];
+    const updatedTrips = editingTripId
+      ? tripRequests.map(tr => tr.id === editingTripId ? tripPayload : tr)
+      : [...tripRequests, tripPayload];
     onUpdateTripRequests(updatedTrips);
     addLog(
-      currentUser.role === 'admin' ? 'odobren' : 'kreiran',
+      editingTripId ? 'izmenjen i poslat na odobrenje' : (currentUser.role === 'admin' ? 'odobren' : 'kreiran'),
       'trip_requests',
       newId,
       requestNumber
@@ -345,17 +384,30 @@ export default function TripRequestsView({
 
     setSelectedTripId(newId);
     setIsCreating(false);
-    alert(`Uspešno kreiran putni nalog ${requestNumber}. ${currentUser.role === 'admin' ? 'Nalog je automatski odobren pošto ste administrator.' : 'Zahtev je poslat na odobrenje.'}`);
+    setEditingTripId(null);
+    alert(editingTripId
+      ? `Zahtev ${requestNumber} je izmenjen i ponovo poslat na odobrenje.`
+      : `Uspešno kreiran putni nalog ${requestNumber}. ${currentUser.role === 'admin' ? 'Nalog je automatski odobren pošto ste administrator.' : 'Zahtev je poslat na odobrenje.'}`);
   };
 
-  // Handler: ADMIN APPROVAL / REJECTION
-  const handleAdminApproval = (id: string, approve: boolean, notes?: string) => {
+  // Handler: ADMIN APPROVAL / REJECTION / REVISION
+  const handleAdminApproval = (id: string, decision: 'approve' | 'reject' | 'revise', notes?: string) => {
     const updated = tripRequests.map(trip => {
       if (trip.id === id) {
+        const nextStatus: TripStatus =
+          decision === 'approve' ? 'approved' :
+          decision === 'reject' ? 'rejected' :
+          'needs_revision';
         return {
           ...trip,
-          status: approve ? 'approved' as TripStatus : 'rejected' as TripStatus,
-          admin_notes: notes || 'Odobreno od strane administratora.',
+          status: nextStatus,
+          admin_notes: notes || (
+            decision === 'approve'
+              ? 'Odobreno od strane administratora.'
+              : decision === 'reject'
+                ? 'Odbijeno od strane administratora.'
+                : 'Vraćeno na dopunu od strane administratora.'
+          ),
           approved_by: currentUser.id,
           approved_at: new Date().toISOString()
         };
@@ -365,7 +417,7 @@ export default function TripRequestsView({
 
     onUpdateTripRequests(updated);
     addLog(
-      approve ? 'odobren' : 'odbijen',
+      decision === 'approve' ? 'odobren' : decision === 'reject' ? 'odbijen' : 'vraćen na dopunu',
       'trip_requests',
       id,
       tripRequests.find(t => t.id === id)?.request_number || 'PN-00000'
@@ -670,9 +722,10 @@ export default function TripRequestsView({
           />
 
           <div className="flex gap-1 overflow-x-auto pb-1 scrollbar-none">
-            {[
+            {[ 
               { key: 'all', label: 'Svi' },
               { key: 'pending', label: 'Na čekanju' },
+              { key: 'needs_revision', label: 'Na dopuni' },
               { key: 'approved', label: 'Odobreni' },
               { key: 'completed', label: 'Završeni' },
               { key: 'rejected', label: 'Odbijeni' },
@@ -755,13 +808,18 @@ export default function TripRequestsView({
               <div>
                 <h2 className="text-base font-bold text-gray-900 tracking-tight flex items-center gap-1.5 uppercase">
                   <FileText className="w-5 h-5 text-blue-600" />
-                  Novi Zahtev za Službeno Putovanje
+                  {editingTripId ? 'Izmena zahteva za službeno putovanje' : 'Novi Zahtev za Službeno Putovanje'}
                 </h2>
-                <p className="text-[10px] text-gray-400 font-semibold mt-0.5">KREIRANJE I SLANJE NALOGA NA ADMINISTRATIVNO ODOBRENJE</p>
+                <p className="text-[10px] text-gray-400 font-semibold mt-0.5">
+                  {editingTripId ? 'IZMENA I PONOVNO SLANJE NA ODOBRENJE' : 'KREIRANJE I SLANJE NALOGA NA ADMINISTRATIVNO ODOBRENJE'}
+                </p>
               </div>
               <button
                 type="button"
-                onClick={() => setIsCreating(false)}
+                onClick={() => {
+                  setIsCreating(false);
+                  setEditingTripId(null);
+                }}
                 className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-sm font-bold text-[10px] uppercase tracking-wider transition-colors cursor-pointer"
               >
                 Nazad
@@ -1106,7 +1164,10 @@ export default function TripRequestsView({
             <div className="flex justify-end gap-2 pt-4 border-t border-gray-200 mt-6">
               <button
                 type="button"
-                onClick={() => setIsCreating(false)}
+                onClick={() => {
+                  setIsCreating(false);
+                  setEditingTripId(null);
+                }}
                 className="px-4 py-2 border border-gray-200 rounded-sm text-gray-700 bg-white hover:bg-gray-100 font-bold uppercase transition-colors cursor-pointer text-[10px] tracking-wide"
               >
                 Otkaži
@@ -1115,7 +1176,7 @@ export default function TripRequestsView({
                 type="submit"
                 className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-sm font-bold uppercase tracking-wider shadow-xs transition-colors cursor-pointer text-[10px]"
               >
-                Podnesi zahtev na odobrenje
+                {editingTripId ? 'Sačuvaj i pošalji ponovo' : 'Podnesi zahtev na odobrenje'}
               </button>
             </div>
           </form>
@@ -1470,6 +1531,19 @@ export default function TripRequestsView({
                     </button>
                   )}
 
+                  {canEditSelectedTrip && (
+                    <button
+                      onClick={() => {
+                        setEditingTripId(activeTrip.id);
+                        setIsCreating(true);
+                      }}
+                      className="flex items-center gap-1 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-sm font-bold text-[10px] uppercase tracking-wide shadow-xs transition-colors cursor-pointer"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      Izmeni zahtev
+                    </button>
+                  )}
+
                   {/* Print preview trigger */}
                   {activeTrip && (
                     <button
@@ -1489,16 +1563,19 @@ export default function TripRequestsView({
                 {currentUser.role === 'admin' && activeTrip.status === 'pending' && (
                   <div className="flex items-center gap-1.5 w-full sm:w-auto">
                     <button
-                      onClick={() => handleAdminApproval(activeTrip.id, true)}
+                      onClick={() => handleAdminApproval(activeTrip.id, 'approve')}
                       className="flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-sm font-bold text-[10px] uppercase tracking-wide shadow-xs transition-colors cursor-pointer"
                     >
                       <Check className="w-3.5 h-3.5" /> Odobri put
                     </button>
                     <button
-                      onClick={() => {
-                        const reason = prompt('Molimo unesite razlog odbijanja naloga:');
-                        if (reason) handleAdminApproval(activeTrip.id, false, reason);
-                      }}
+                      onClick={() => handleAdminApproval(activeTrip.id, 'revise', 'Vraćeno na dopunu od strane administratora.')}
+                      className="flex items-center gap-1 px-3 py-1.5 bg-orange-600 hover:bg-orange-700 text-white rounded-sm font-bold text-[10px] uppercase tracking-wide shadow-xs transition-colors cursor-pointer"
+                    >
+                      <AlertTriangle className="w-3.5 h-3.5" /> Vrati na dopunu
+                    </button>
+                    <button
+                      onClick={() => handleAdminApproval(activeTrip.id, 'reject', 'Odbijeno od strane administratora.')}
                       className="flex items-center gap-1 px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-sm font-bold text-[10px] uppercase tracking-wide shadow-xs transition-colors cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" /> Odbij nalog
@@ -1533,11 +1610,13 @@ export default function TripRequestsView({
                     <span className="block text-[9px] font-bold text-gray-400 uppercase tracking-wider">Status:</span>
                     <span className={`inline-flex px-2 py-0.5 rounded-sm text-[9px] font-bold border uppercase tracking-wider mt-0.5 ${
                       activeTrip.status === 'completed' ? 'bg-green-50 text-green-755 border-green-200' :
+                      activeTrip.status === 'needs_revision' ? 'bg-orange-50 text-orange-700 border-orange-200' :
                       activeTrip.status === 'approved' ? 'bg-blue-50 text-blue-755 border-blue-200' :
                       activeTrip.status === 'pending' ? 'bg-amber-50 text-amber-755 border-amber-200 animate-pulse' :
                       'bg-red-50 text-red-755 border-red-200'
                     }`}>
                       {activeTrip.status === 'completed' ? 'Završen / Obračen' :
+                       activeTrip.status === 'needs_revision' ? 'Vraćen na dopunu' :
                        activeTrip.status === 'approved' ? 'Odobren službeni put' :
                        activeTrip.status === 'pending' ? 'Čeka odobrenje' : 'Odbijen'}
                     </span>

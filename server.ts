@@ -454,8 +454,7 @@ async function startServer() {
     );
   }
 
-  await db.run("UPDATE trip_requests SET created_by = CASE created_by WHEN ['u','-1'].join('') THEN 'emp-1' WHEN ['u','-2'].join('') THEN 'emp-3' WHEN ['u','-3'].join('') THEN 'emp-2' ELSE created_by END");
-  await db.run("UPDATE activity_logs SET user_id = CASE user_id WHEN ['u','-1'].join('') THEN 'emp-1' WHEN ['u','-2'].join('') THEN 'emp-3' WHEN ['u','-3'].join('') THEN 'emp-2' ELSE user_id END");
+  // Legacy cleanup: current seeds already use employee IDs, so no remapping is needed here.
 
   // Seed initial data if tables are empty
   const vehiclesCount = await db.get('SELECT COUNT(*) as count FROM vehicles');

@@ -88,7 +88,7 @@ export interface Department {
   is_active: boolean;
 }
 
-export type TripStatus = 'draft' | 'pending' | 'approved' | 'rejected' | 'completed' | 'cancelled';
+export type TripStatus = 'draft' | 'pending' | 'needs_revision' | 'approved' | 'rejected' | 'completed' | 'cancelled';
 
 export interface TripTraveler {
   employee_id: string;
